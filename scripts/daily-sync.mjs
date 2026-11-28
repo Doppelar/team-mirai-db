@@ -72,6 +72,12 @@ const decode = (s) =>
 const tag = (xml, name) => decode((xml.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`)) || [])[1] || '').trim()
 const jstDate = (d) => new Date(new Date(d).getTime() + 9 * 3600000).toISOString().slice(0, 10)
 const videoIdOf = (u) => (u.match(/(?:youtu\.be\/|v=|live\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/) || [])[1]
+// 配信予定のときの題名「…(2026年11月27日19:00頃開始予定)」から予定の部分を外し、その日付を返す
+function unschedule(title) {
+  const m = title.match(/\s*[(（](\d{4})年(\d{1,2})月(\d{1,2})日[^)）]*開始予定[)）]/)
+  if (!m) return { title, date: null }
+  return { title: title.replace(m[0], '').trim(), date: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` }
+}
 const plain = (s) => s.replace(/[\s　]/g, '')
 
 async function feed(channelId) {
@@ -116,7 +122,7 @@ async function main() {
   const [members, agenda, reports, activities] = await Promise.all([
     db('members?select=id,name,youtube_url'),
     db('agenda?select=id,name'),
-    db('reports?select=youtube_url'),
+    db('reports?select=id,title,report_date,youtube_url,video_duration'),
     db('member_monthly_activities?select=id,link_url,title'),
   ])
   const member = (head) => members.find((m) => plain(m.name).startsWith(head) || (head === 'チームみらい公式' && m.name.includes('公式')))
@@ -152,10 +158,11 @@ async function main() {
       const who = membersIn(v.title)
       const fallback = ch.member
       const tags = [...TOPICS.filter(([, re]) => re.test(v.title)).map(([n]) => tagId(n)), tagId(kind)].filter(Boolean)
+      const planned = unschedule(v.title.replace(/\s*#\S+/g, '').trim() || v.title)
       newReports.push({
         id: crypto.randomUUID(),
-        title: v.title.replace(/\s*#\S+/g, '').trim() || v.title,
-        report_date: jstDate(v.published),
+        title: planned.title,
+        report_date: planned.date || jstDate(v.published),
         content: info.description,
         youtube_url: short ? `https://youtube.com/shorts/${v.id}` : `https://youtu.be/${v.id}`,
         video_duration: short ? '' : info.duration,
@@ -260,12 +267,32 @@ async function main() {
     }
   }
 
+  // 6. 配信予定の題名のまま入った動画・長さが空の最近の動画を直す（配信が終わってから）
+  const reportUpdates = []
+  for (const r of reports) {
+    const vid = videoIdOf(r.youtube_url || '')
+    if (!vid || r.youtube_url.includes('/shorts/')) continue
+    const planned = unschedule(r.title || '')
+    const recent = new Date(r.report_date) >= since
+    if (!planned.date && !(recent && !r.video_duration)) continue
+    const info = await videoInfo(vid)
+    if (info.upcoming) continue
+    const patch = {}
+    if (planned.date) Object.assign(patch, { title: planned.title, report_date: planned.date })
+    if (!r.video_duration && info.duration) patch.video_duration = info.duration
+    if (Object.keys(patch).length) {
+      reportUpdates.push({ id: r.id, patch, label: `${patch.report_date || r.report_date} ${patch.title || r.title} ${patch.video_duration || ''}` })
+    }
+  }
+
   console.log(`動画 ${newReports.length} 件`)
   for (const r of newReports) console.log(`  ${r.report_date} ${r.title}`)
   console.log(`活動 ${newActivities.length} 件`)
   for (const a of newActivities) console.log(`  ${a.activity_month} ${members.find((m) => m.id === a.member_id)?.name} ${a.title}`)
   console.log(`題名の差し替え ${titleUpdates.length} 件`)
   for (const u of titleUpdates) console.log(`  ${u.label}`)
+  console.log(`動画の直し ${reportUpdates.length} 件`)
+  for (const u of reportUpdates) console.log(`  ${u.label}`)
   for (const w of warnings) console.warn(`注意: ${w}`)
   if (DRY_RUN) return console.log('（--dry-run のため書き込んでいません）')
 
@@ -273,6 +300,9 @@ async function main() {
   if (newActivities.length) await db('member_monthly_activities', { method: 'POST', body: JSON.stringify(newActivities), headers: { Prefer: 'return=minimal' } })
   for (const u of titleUpdates) {
     await db(`member_monthly_activities?id=eq.${u.id}`, { method: 'PATCH', body: JSON.stringify({ title: u.title, content: u.content }) })
+  }
+  for (const u of reportUpdates) {
+    await db(`reports?id=eq.${u.id}`, { method: 'PATCH', body: JSON.stringify(u.patch) })
   }
   console.log('書き込み完了')
 }
