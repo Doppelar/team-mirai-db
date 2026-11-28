@@ -72,11 +72,19 @@ const decode = (s) =>
 const tag = (xml, name) => decode((xml.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`)) || [])[1] || '').trim()
 const jstDate = (d) => new Date(new Date(d).getTime() + 9 * 3600000).toISOString().slice(0, 10)
 const videoIdOf = (u) => (u.match(/(?:youtu\.be\/|v=|live\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/) || [])[1]
-// 配信予定のときの題名「…(2026年11月27日19:00頃開始予定)」から予定の部分を外し、その日付を返す
+// 配信予定のときの題名から「開始予定」の部分を外し、題名の日付を返す。書き方の例:
+//   …NEWS (2026年11月27日19:00頃開始予定)        → …NEWS
+//   …党首会見 (2026年9月17日）　開始予定11:00〜   → …党首会見 (2026年9月17日）
+//   …シェアする配信｜2026年10月9日20:30〜開始予定 → …シェアする配信
 function unschedule(title) {
-  const m = title.match(/\s*[(（](\d{4})年(\d{1,2})月(\d{1,2})日[^)）]*開始予定[)）]/)
-  if (!m) return { title, date: null }
-  return { title: title.replace(m[0], '').trim(), date: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` }
+  const d = title.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/)
+  if (!/開始予定/.test(title) || !d) return { title, date: null }
+  const cleaned = title
+    .replace(/\s*[(（][^()（）]*開始予定[^()（）]*[)）]/, '')
+    .replace(/\s*[｜|]\s*\d{4}年\d{1,2}月\d{1,2}日\s*[\d:：]*〜?\s*開始予定/, '')
+    .replace(/[\s　]*開始予定\s*[\d:：]*〜?/, '')
+    .trim()
+  return { title: cleaned, date: `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}` }
 }
 const plain = (s) => s.replace(/[\s　]/g, '')
 
@@ -104,9 +112,12 @@ async function isShort(id) {
 }
 
 async function videoInfo(id) {
-  const html = await (await fetch(`https://www.youtube.com/watch?v=${id}`, { headers: UA })).text()
+  // 海外のサーバー（GitHub Actions）では同意画面が出て長さが読めないことがあるため、同意済みの Cookie を付ける
+  const headers = { ...UA, Cookie: 'CONSENT=YES+cb; SOCS=CAI' }
+  const html = await (await fetch(`https://www.youtube.com/watch?v=${id}&hl=ja`, { headers })).text()
   const desc = html.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/)
-  const sec = Number((html.match(/"lengthSeconds":"(\d+)"/) || [])[1] || 0)
+  const ms = Number((html.match(/"approxDurationMs":"(\d+)"/) || [])[1] || 0)
+  const sec = Number((html.match(/"lengthSeconds":"(\d+)"/) || [])[1] || 0) || Math.round(ms / 1000)
   const live = /"isLiveContent":true/.test(html)
   const upcoming = /"isUpcoming":true/.test(html) || /"isLive":true/.test(html)
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60
