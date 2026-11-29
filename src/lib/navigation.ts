@@ -37,6 +37,11 @@ export const appNavItems: AppNavItem[] = [
     description: '関連動画カテゴリの投稿を一覧表示します。',
   },
   {
+    to: '/chimiradi',
+    label: 'チみラジ',
+    description: 'ポッドキャスト「チみラジ」の Spotify 番組と、YouTube で公開された回を一覧表示します。',
+  },
+  {
     to: '/party',
     label: '党全体',
     description: '月ごとの活動サマリーを党全体で確認できます。',
