@@ -12,6 +12,9 @@ on:
       days:
         description: "何日前までさかのぼるか"
         default: "3"
+      months:
+        description: "「今月の成果」を何か月分さかのぼるか"
+        default: "3"
       dry_run:
         description: "書き込まずに確認だけする"
         type: boolean
@@ -20,14 +23,23 @@ on:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      # YouTube は Set-Cookie を大量に返すことがあり、既定の上限だと
+      # UND_ERR_HEADERS_OVERFLOW で丸ごと落ちる。余裕をもたせる。
+      NODE_OPTIONS: --max-http-header-size=65536
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
       - name: YouTube と国会記録から新しいものを足す
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: node scripts/daily-sync.mjs --days=${{ inputs.days || '3' }} ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      # 前の手順が「読めなかったページあり」で失敗しても、こちらは動かす
+      - name: 「今月の成果」から成果と動画を足す
+        if: always()
+        run: node scripts/monthly-recap.mjs --months=${{ inputs.months || '3' }} ${{ inputs.dry_run && '--dry-run' || '' }}

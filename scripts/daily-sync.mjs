@@ -10,14 +10,14 @@
 // X・Instagram・Threads・TikTok はログインなしで投稿を読めないため対象外。
 // すでにある動画（動画ID）・活動（リンク）は足さない。
 
-const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
-const SUPABASE_KEY = process.env.SUPABASE_KEY || process.env.VITE_SUPABASE_ANON_KEY
+import {
+  db, grab, finish, isShort, videoInfo, videoIdOf, jstDate, plain, warnings, UA, TOPICS,
+} from './common.mjs'
+
 const DRY_RUN = process.argv.includes('--dry-run')
 const DAYS = Number((process.argv.find((a) => a.startsWith('--days=')) || '--days=7').slice(7))
-if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error('SUPABASE_URL と SUPABASE_KEY を設定してください')
 
 const since = new Date(Date.now() - DAYS * 86400000)
-const UA = { 'User-Agent': 'Mozilla/5.0 (team-mirai-archive daily sync)', 'Accept-Language': 'ja' }
 
 // 動画（reports）として登録する出演者。shorts: ショートも足すか
 const VIDEO_MEMBERS = [
@@ -47,31 +47,10 @@ const ALIASES = {
 }
 // 定例会見に分ける題名
 const PRESS = /定例会見|党首会見|ぶら下がり会見|記者会見/
-// 話題タグ（既存のタグ名）とキーワード
-const TOPICS = [
-  ['消費税減税', /消費税|消費減税/],
-  ['情報漏洩', /サイバー|情報漏洩|情報漏えい/],
-  ['選挙制度', /定数削減|選挙制度|比例定数/],
-  ['政治と金の問題', /調研費|政治資金|政治とカネ|政治と金/],
-  ['裏話', /チみラジ/],
-  ['雇用', /雇用|失業/],
-  ['社会保障国民会議', /社会保障国民会議/],
-]
-
-const H = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' }
-async function db(path, opts = {}) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...opts, headers: { ...H, ...(opts.headers || {}) } })
-  const text = await res.text()
-  if (!res.ok) throw new Error(`${res.status} ${path} ${text}`)
-  return text ? JSON.parse(text) : null
-}
-
 const decode = (s) =>
   s.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'").replace(/&amp;/g, '&')
 const tag = (xml, name) => decode((xml.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`)) || [])[1] || '').trim()
-const jstDate = (d) => new Date(new Date(d).getTime() + 9 * 3600000).toISOString().slice(0, 10)
-const videoIdOf = (u) => (u.match(/(?:youtu\.be\/|v=|live\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/) || [])[1]
 // 配信予定のときの題名から「開始予定」の部分を外し、題名の日付を返す。書き方の例:
 //   …NEWS (2026年11月27日19:00頃開始予定)        → …NEWS
 //   …党首会見 (2026年9月17日）　開始予定11:00〜   → …党首会見 (2026年9月17日）
@@ -86,11 +65,10 @@ function unschedule(title) {
     .trim()
   return { title: cleaned, date: `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}` }
 }
-const plain = (s) => s.replace(/[\s　]/g, '')
 
 async function feed(channelId) {
-  const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { headers: UA })
-  if (!res.ok) throw new Error(`YouTube RSS ${channelId}: ${res.status}`)
+  const res = await grab(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { headers: UA }, `YouTube RSS ${channelId}`)
+  if (!res) return []
   return (await res.text()).split('<entry>').slice(1).map((e) => ({
     id: tag(e, 'yt:videoId'), title: tag(e, 'title'), published: tag(e, 'published'),
   }))
@@ -102,31 +80,10 @@ async function channelIdOf(url) {
   if (direct) return direct[1]
   const handle = url.match(/\/@([^/?#]+)/)
   if (!handle) return null
-  const html = await (await fetch(`https://www.youtube.com/@${handle[1]}`, { headers: UA })).text()
+  const res = await grab(`https://www.youtube.com/@${handle[1]}`, { headers: UA }, `YouTube チャンネル @${handle[1]}`)
+  if (!res) return null
+  const html = await res.text()
   return (html.match(/"externalId":"(UC[A-Za-z0-9_-]{22})"/) || [])[1] || null
-}
-
-async function isShort(id) {
-  const res = await fetch(`https://www.youtube.com/shorts/${id}`, { headers: UA, redirect: 'manual' })
-  return res.status === 200
-}
-
-async function videoInfo(id) {
-  // 海外のサーバー（GitHub Actions）では同意画面が出て長さが読めないことがあるため、同意済みの Cookie を付ける
-  const headers = { ...UA, Cookie: 'CONSENT=YES+cb; SOCS=CAI' }
-  const html = await (await fetch(`https://www.youtube.com/watch?v=${id}&hl=ja`, { headers })).text()
-  const desc = html.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/)
-  const ms = Number((html.match(/"approxDurationMs":"(\d+)"/) || [])[1] || 0)
-  const sec = Number((html.match(/"lengthSeconds":"(\d+)"/) || [])[1] || 0) || Math.round(ms / 1000)
-  const live = /"isLiveContent":true/.test(html)
-  const upcoming = /"isUpcoming":true/.test(html) || /"isLive":true/.test(html)
-  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60
-  const two = (n) => String(n).padStart(2, '0')
-  return {
-    description: desc ? JSON.parse(`"${desc[1]}"`).slice(0, 3000) : '',
-    duration: sec ? (h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`) : '',
-    live, upcoming,
-  }
 }
 
 async function main() {
@@ -145,7 +102,6 @@ async function main() {
 
   const newReports = []
   const newActivities = []
-  const warnings = []
 
   // サイトに登録された YouTube を、チャンネルIDにする
   const channels = []
@@ -164,7 +120,7 @@ async function main() {
       const short = await isShort(v.id)
       if (short && !ch.shorts) continue
       const info = await videoInfo(v.id)
-      if (info.upcoming) continue // 配信前・配信中のものは、終わってから足す
+      if (!info || info.upcoming) continue // 読めなかったもの・配信前や配信中のものは、次の回にまわす
       const kind = short ? 'ショート' : /週刊チームみらいNEWS|週次報告/.test(v.title) ? '週報' : PRESS.test(v.title) ? '定例会見' : '関連動画'
       const who = membersIn(v.title)
       const fallback = ch.member
@@ -203,8 +159,8 @@ async function main() {
   for (const n of NOTE_ACCOUNTS) {
     const m = member(n.member)
     if (!m) { warnings.push(`出演者が見つかりません: ${n.member}`); continue }
-    const res = await fetch(`https://note.com/${n.account}/rss`, { headers: UA })
-    if (!res.ok) { warnings.push(`note が読めません: ${n.account} ${res.status}`); continue }
+    const res = await grab(`https://note.com/${n.account}/rss`, { headers: UA }, `note ${n.account}`)
+    if (!res?.ok) continue
     for (const item of (await res.text()).split('<item>').slice(1)) {
       const link = tag(item, 'link')
       const pub = tag(item, 'pubDate')
@@ -219,7 +175,8 @@ async function main() {
   }
 
   // 4. 国会記録 note → 活動
-  const rss = await (await fetch(NOTE_RSS, { headers: UA })).text()
+  const rssRes = await grab(NOTE_RSS, { headers: UA }, '国会記録 note')
+  const rss = rssRes?.ok ? await rssRes.text() : ''
   for (const item of rss.split('<item>').slice(1)) {
     const title = tag(item, 'title')
     const link = tag(item, 'link')
@@ -255,8 +212,8 @@ async function main() {
   for (const site of HOMEPAGE_SOURCES) {
     const m = member(site.member)
     if (!m) { warnings.push(`出演者が見つかりません: ${site.member}`); continue }
-    const res = await fetch(site.url, { headers: UA })
-    if (!res.ok) { warnings.push(`公式サイトが読めません: ${site.url} ${res.status}`); continue }
+    const res = await grab(site.url, { headers: UA }, `公式サイト ${site.url}`)
+    if (!res?.ok) continue
     const cards = [...(await res.text()).matchAll(QA_CARD)]
     if (!cards.length) warnings.push(`公式サイトの国会活動が読めません（ページの作りが変わったかも）: ${site.url}`)
     const content = `${m.name.replace(/[\s　]/g, '')}さんの公式サイト（${new URL(site.url).host}）の「国会での活動」より。質疑の全文はリンク先で読めます。`
@@ -278,16 +235,25 @@ async function main() {
     }
   }
 
-  // 6. 配信予定の題名のまま入った動画・長さが空の最近の動画を直す（配信が終わってから）
+  // 6. 配信予定の題名のまま入った動画・長さが空の動画を直す（配信が終わってから）
+  // 長さは「最近のもの」に限らず直す。生配信は終わるまで長さが読めず、
+  // さかのぼり日数（--days）の外に出てしまうと、前は永久に空のままだった。
+  // 1回に読む本数は FIX_LIMIT までにして、新しいものから順に片づける。
+  const FIX_LIMIT = 40
   const reportUpdates = []
-  for (const r of reports) {
+  const toFix = reports
+    .filter((r) => {
+      const vid = videoIdOf(r.youtube_url || '')
+      if (!vid || r.youtube_url.includes('/shorts/')) return false
+      return unschedule(r.title || '').date || !r.video_duration
+    })
+    .sort((a, b) => b.report_date.localeCompare(a.report_date))
+  if (toFix.length > FIX_LIMIT) warnings.push(`直したい動画が ${toFix.length} 件あります。今回は新しい ${FIX_LIMIT} 件だけ読みます`)
+  for (const r of toFix.slice(0, FIX_LIMIT)) {
     const vid = videoIdOf(r.youtube_url || '')
-    if (!vid || r.youtube_url.includes('/shorts/')) continue
     const planned = unschedule(r.title || '')
-    const recent = new Date(r.report_date) >= since
-    if (!planned.date && !(recent && !r.video_duration)) continue
     const info = await videoInfo(vid)
-    if (info.upcoming) continue
+    if (!info || info.upcoming) continue
     const patch = {}
     if (planned.date) Object.assign(patch, { title: planned.title, report_date: planned.date })
     if (!r.video_duration && info.duration) patch.video_duration = info.duration
@@ -304,7 +270,6 @@ async function main() {
   for (const u of titleUpdates) console.log(`  ${u.label}`)
   console.log(`動画の直し ${reportUpdates.length} 件`)
   for (const u of reportUpdates) console.log(`  ${u.label}`)
-  for (const w of warnings) console.warn(`注意: ${w}`)
   if (DRY_RUN) return console.log('（--dry-run のため書き込んでいません）')
 
   if (newReports.length) await db('reports', { method: 'POST', body: JSON.stringify(newReports), headers: { Prefer: 'return=minimal' } })
@@ -318,7 +283,7 @@ async function main() {
   console.log('書き込み完了')
 }
 
-main().catch((e) => {
+main().then(finish).catch((e) => {
   console.error(e)
   process.exit(1)
 })
