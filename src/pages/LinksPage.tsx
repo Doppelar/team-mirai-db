@@ -40,6 +40,14 @@ const linkItems = [
     accent: 'from-emerald-600 to-teal-700',
   },
   {
+    title: 'チームみらい 今月の成果',
+    subtitle: '月ごとのまとめ',
+    description:
+      '党と議員室の1か月の動きを、数字とタイムラインで振り返る公式ページです。ページ内から前の月にも移動できます（2026年10月分から）。',
+    url: 'https://team-mir.ai/monthly/2026-11/recap.html',
+    accent: 'from-violet-600 to-purple-700',
+  },
+  {
     title: '第221回法案一覧',
     subtitle: '衆議院 議案情報',
     description: '第221回国会に関する議案情報の一覧ページです。',
