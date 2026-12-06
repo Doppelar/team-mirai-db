@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import LoadingSpinner from '../components/LoadingSpinner'
 import ErrorMessage from '../components/ErrorMessage'
+import ShowMoreButton from '../components/ShowMoreButton'
+import { useVisibleCount } from '../lib/use-visible-count'
 import {
   createPartyAchievement,
   deletePartyAchievement,
@@ -124,6 +126,9 @@ export default function PartyOverviewPage() {
       }))
   }, [achievements])
 
+  // 月ごとの時系列なので、件数ではなく月単位で増やす
+  const { visible, remaining, showMore, step } = useVisibleCount(monthly, 3)
+
   if (loading) return <LoadingSpinner />
   if (error) return <ErrorMessage message={error} />
 
@@ -220,8 +225,14 @@ export default function PartyOverviewPage() {
         <div className="text-center py-10 text-gray-500">まだ功績データがありません。</div>
       )}
 
+      {monthly.length > 0 && (
+        <p className="text-sm text-gray-600 mb-3">
+          全{achievements.length}件・{monthly.length}か月のうち、直近{visible.length}か月を表示
+        </p>
+      )}
+
       <div className="space-y-3">
-        {monthly.map((item) => (
+        {visible.map((item) => (
           <div key={item.month} className="bg-white border border-gray-200 rounded-xl p-4">
             <p className="text-lg font-semibold text-gray-900">
               {item.month.replace('-', '年')}月
@@ -279,6 +290,8 @@ export default function PartyOverviewPage() {
           </div>
         ))}
       </div>
+
+      <ShowMoreButton remaining={remaining} step={step} unit="か月" onClick={showMore} />
     </div>
   )
 }

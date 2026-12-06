@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import SearchBar from '../components/SearchBar'
 import TagBadge from '../components/TagBadge'
 import LoadingSpinner from '../components/LoadingSpinner'
 import ErrorMessage from '../components/ErrorMessage'
 import ConfigWarning from '../components/ConfigWarning'
+import ShowMoreButton from '../components/ShowMoreButton'
+import { useVisibleCount } from '../lib/use-visible-count'
 import {
   fetchReports,
   fetchMembers,
@@ -39,6 +41,11 @@ function stringifyError(error: unknown): string {
   } catch {
     return String(error)
   }
+}
+
+function formatDate(dateStr: string) {
+  const d = new Date(dateStr)
+  return d.toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
 /** 関連動画・定例会見など、ひとつの分類の動画一覧。 */
@@ -95,31 +102,102 @@ export default function LongVideosPage({ category = 'related' }: { category?: Re
     return agenda.filter((tag) => tagIds.has(tag.id))
   }, [agenda, relatedVideoReports, categoryTagIds])
 
-  const formatDate = (dateStr: string) => {
-    const d = new Date(dateStr)
-    return d.toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' })
-  }
+  // ボタンの見た目はすぐ切り替え、重い一覧の描き直しは後回しにする
+  const deferredSearch = useDeferredValue(search)
+  const deferredTagId = useDeferredValue(activeTagId)
+  const deferredMemberId = useDeferredValue(activeMemberId)
+  const isStale =
+    deferredSearch !== search || deferredTagId !== activeTagId || deferredMemberId !== activeMemberId
 
-  const normalizedSearch = search.trim().toLowerCase()
-  const filteredReports = relatedVideoReports.filter((report) => {
-    const matchesMember = !activeMemberId || report.member_ids.includes(activeMemberId)
-    if (!matchesMember) return false
+  const sortedReports = useMemo(() => {
+    const normalizedSearch = deferredSearch.trim().toLowerCase()
+    return relatedVideoReports
+      .filter((report) => {
+        if (deferredMemberId && !report.member_ids.includes(deferredMemberId)) return false
+        if (deferredTagId && !report.agenda_ids.includes(deferredTagId)) return false
+        if (!normalizedSearch) return true
 
-    const matchesTag = !activeTagId || report.agenda_ids.includes(activeTagId)
-    if (!matchesTag) return false
+        const tagsText = resolveAgenda(report.agenda_ids, agenda)
+          .map((tag) => tag.name)
+          .join(' ')
+        return [report.title, report.content, tagsText]
+          .join(' ')
+          .toLowerCase()
+          .includes(normalizedSearch)
+      })
+      .sort((a, b) => b.report_date.localeCompare(a.report_date))
+  }, [relatedVideoReports, agenda, deferredSearch, deferredTagId, deferredMemberId])
 
-    if (!normalizedSearch) return true
+  const { visible, remaining, showMore, step } = useVisibleCount(sortedReports)
 
-    const reportTags = resolveAgenda(report.agenda_ids, agenda)
-    const tagsText = reportTags.map((tag) => tag.name).join(' ')
-    return [report.title, report.content, tagsText]
-      .join(' ')
-      .toLowerCase()
-      .includes(normalizedSearch)
-  })
+  const reportList = useMemo(
+    () => (
+      <div className="grid gap-4 sm:grid-cols-2">
+        {visible.map((report) => {
+          const reportMembers = resolveMembers(report.member_ids, members)
+          const reportTags = resolveAgenda(report.agenda_ids, agenda).filter(
+            (tag) => !categoryTagIds.has(tag.id)
+          )
+          const thumbnail = getYouTubeThumbnail(report.youtube_url)
 
-  const sortedReports = [...filteredReports].sort((a, b) =>
-    b.report_date.localeCompare(a.report_date)
+          return (
+            <article
+              key={report.id}
+              className="bg-white rounded-xl border border-gray-200 overflow-hidden hover:shadow-md transition-shadow flex flex-col"
+            >
+              {thumbnail ? (
+                <a href={report.youtube_url} target="_blank" rel="noreferrer" className="block">
+                  <img src={thumbnail} alt="" loading="lazy" decoding="async" className="w-full aspect-video object-cover" />
+                </a>
+              ) : (
+                <div className="w-full aspect-video bg-gray-100 flex items-center justify-center text-sm text-gray-500">
+                  サムネイル未取得
+                </div>
+              )}
+              <div className="p-4 flex-1 flex flex-col gap-2">
+                <time className="text-xs text-gray-500">期間: {formatDate(report.report_date)}</time>
+                {report.video_duration && (
+                  <p className="text-xs text-gray-500">動画時間: {report.video_duration}</p>
+                )}
+                <h2 className="font-semibold text-gray-900 line-clamp-2">{report.title}</h2>
+                {report.content && <p className="text-sm text-gray-600 line-clamp-2">{report.content}</p>}
+                {reportTags.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {reportTags.map((tag) => (
+                      <TagBadge key={tag.id} name={tag.name} color={tag.color} />
+                    ))}
+                  </div>
+                )}
+                {reportMembers.length > 0 && (
+                  <p className="text-xs text-gray-500 mt-auto pt-2">
+                    登壇者: {reportMembers.map((m) => m.name).join('、')}
+                  </p>
+                )}
+                <div className="flex items-center gap-3 pt-2">
+                  {report.youtube_url && (
+                    <a
+                      href={report.youtube_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-sm text-mirai-600 hover:text-mirai-800 underline"
+                    >
+                      動画を見る
+                    </a>
+                  )}
+                  <Link
+                    to={`/reports/${report.id}`}
+                    className="text-sm text-gray-600 hover:text-gray-800 underline"
+                  >
+                    詳細を見る
+                  </Link>
+                </div>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+    ),
+    [visible, members, agenda, categoryTagIds]
   )
 
   return (
@@ -226,69 +304,12 @@ export default function LongVideosPage({ category = 'related' }: { category?: Re
       )}
 
       {!loading && !error && sortedReports.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {sortedReports.map((report) => {
-            const reportMembers = resolveMembers(report.member_ids, members)
-            const reportTags = resolveAgenda(report.agenda_ids, agenda).filter(
-              (tag) => !categoryTagIds.has(tag.id)
-            )
-            const thumbnail = getYouTubeThumbnail(report.youtube_url)
-
-            return (
-              <article
-                key={report.id}
-                className="bg-white rounded-xl border border-gray-200 overflow-hidden hover:shadow-md transition-shadow flex flex-col"
-              >
-                {thumbnail ? (
-                  <a href={report.youtube_url} target="_blank" rel="noreferrer" className="block">
-                    <img src={thumbnail} alt="" className="w-full aspect-video object-cover" />
-                  </a>
-                ) : (
-                  <div className="w-full aspect-video bg-gray-100 flex items-center justify-center text-sm text-gray-500">
-                    サムネイル未取得
-                  </div>
-                )}
-                <div className="p-4 flex-1 flex flex-col gap-2">
-                  <time className="text-xs text-gray-500">期間: {formatDate(report.report_date)}</time>
-                  {report.video_duration && (
-                    <p className="text-xs text-gray-500">動画時間: {report.video_duration}</p>
-                  )}
-                  <h2 className="font-semibold text-gray-900 line-clamp-2">{report.title}</h2>
-                  {report.content && <p className="text-sm text-gray-600 line-clamp-2">{report.content}</p>}
-                  {reportTags.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {reportTags.map((tag) => (
-                        <TagBadge key={tag.id} name={tag.name} color={tag.color} />
-                      ))}
-                    </div>
-                  )}
-                  {reportMembers.length > 0 && (
-                    <p className="text-xs text-gray-500 mt-auto pt-2">
-                      登壇者: {reportMembers.map((m) => m.name).join('、')}
-                    </p>
-                  )}
-                  <div className="flex items-center gap-3 pt-2">
-                    {report.youtube_url && (
-                      <a
-                        href={report.youtube_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-sm text-mirai-600 hover:text-mirai-800 underline"
-                      >
-                        動画を見る
-                      </a>
-                    )}
-                    <Link
-                      to={`/reports/${report.id}`}
-                      className="text-sm text-gray-600 hover:text-gray-800 underline"
-                    >
-                      詳細を見る
-                    </Link>
-                  </div>
-                </div>
-              </article>
-            )
-          })}
+        <div className={`transition-opacity ${isStale ? 'opacity-60' : ''}`}>
+          <p className="text-sm text-gray-600 mb-3">
+            全{sortedReports.length}件のうち{visible.length}件を表示
+          </p>
+          {reportList}
+          <ShowMoreButton remaining={remaining} step={step} onClick={showMore} />
         </div>
       )}
     </div>

@@ -1,4 +1,5 @@
 import type { Agenda } from '../types/database'
+import { byId } from './lookup'
 
 // 投稿の分類（分類タグの名前で見分ける）
 export type ReportCategory = 'weekly' | 'short' | 'related' | 'press'
@@ -31,9 +32,10 @@ export function categoryTagIds(agenda: Agenda[]): Set<string> {
 
 /** 投稿の分類。ショート > 定例会見 > 関連動画 > 週報 の順に見る（どれもなければ週報）。 */
 export function detectCategory(report: { agenda_ids: string[] }, agenda: Agenda[]): ReportCategory {
+  const tags = byId(agenda)
   const found = new Set(
     report.agenda_ids
-      .map((id) => agenda.find((tag) => tag.id === id))
+      .map((id) => tags.get(id))
       .map((tag) => (tag ? tagCategory(tag) : null))
   )
   if (found.has('short')) return 'short'

@@ -6,6 +6,7 @@ import type {
   PartyAchievement,
   Report,
 } from '../types/database'
+import { byId } from './lookup'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -508,13 +509,15 @@ export async function updatePartyAchievement(id: string, achievement: Partial<Pa
 // --- Helpers ---
 
 export function resolveMembers(memberIds: string[], allMembers: Member[]): Member[] {
+  const map = byId(allMembers)
   return memberIds
-    .map((id) => allMembers.find((m) => m.id === id))
+    .map((id) => map.get(id))
     .filter((m): m is Member => m !== undefined)
 }
 
 export function resolveAgenda(agendaIds: string[], allAgenda: Agenda[]): Agenda[] {
+  const map = byId(allAgenda)
   return agendaIds
-    .map((id) => allAgenda.find((a) => a.id === id))
+    .map((id) => map.get(id))
     .filter((a): a is Agenda => a !== undefined)
 }
