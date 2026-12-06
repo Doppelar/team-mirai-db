@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 /** 一覧の初期表示件数。残りは「さらに表示」で増やす。 */
 export const DEFAULT_PAGE_SIZE = 20
@@ -16,11 +16,14 @@ export function useVisibleCount<T>(items: T[], step: number = DEFAULT_PAGE_SIZE)
   }
   const count = state.items === items ? state.count : step
 
+  // 一覧側の useMemo を効かせるため、中身が変わらないうちは同じ配列を返す
+  const visible = useMemo(() => items.slice(0, count), [items, count])
+
   return {
     /** いま描く分だけ切り出した配列。 */
-    visible: items.slice(0, count),
+    visible,
     /** まだ描いていない件数。0 なら「さらに表示」は要らない。 */
-    remaining: Math.max(0, items.length - count),
+    remaining: Math.max(0, items.length - visible.length),
     /** 次の step 件を足す。 */
     showMore: () => setState((prev) => ({ items, count: prev.count + step })),
     step,
