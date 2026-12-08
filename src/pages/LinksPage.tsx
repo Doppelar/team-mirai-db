@@ -48,6 +48,14 @@ const linkItems = [
     accent: 'from-violet-600 to-purple-700',
   },
   {
+    title: 'チームみらいTIMES',
+    subtitle: '党員・寄付者向けニュースレター',
+    description:
+      '党の毎月のニュースレターです。特集、活動報告、国会レポート、党首の寄稿、お知らせを1ページにまとめています（2026年10月号から）。',
+    url: 'https://team-mir.ai/times/vol02.html',
+    accent: 'from-amber-600 to-orange-700',
+  },
+  {
     title: '第221回法案一覧',
     subtitle: '衆議院 議案情報',
     description: '第221回国会に関する議案情報の一覧ページです。',
