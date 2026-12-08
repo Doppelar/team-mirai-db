@@ -1,3 +1,5 @@
+import { timesLatest } from '../lib/timesLatest'
+
 const linkItems = [
   {
     title: 'チームみらい 公式サイト',
@@ -49,10 +51,11 @@ const linkItems = [
   },
   {
     title: 'チームみらいTIMES',
-    subtitle: '党員・寄付者向けニュースレター',
+    subtitle: `党員・寄付者向けニュースレター（最新：${timesLatest.title.replace('チームみらいTIMES', '').trim()}）`,
     description:
       '党の毎月のニュースレターです。特集、活動報告、国会レポート、党首の寄稿、お知らせを1ページにまとめています（2026年10月号から）。',
-    url: 'https://team-mir.ai/times/vol02.html',
+    // 最新号は scripts/times-latest.mjs が毎日確かめて書き換える
+    url: timesLatest.url,
     accent: 'from-amber-600 to-orange-700',
   },
   {

@@ -24,6 +24,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # TIMES の最新号を書き換えたとき、main に push するため
+    permissions:
+      contents: write
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
@@ -43,3 +46,22 @@ jobs:
       - name: 「今月の成果」から成果と動画を足す
         if: always()
         run: node scripts/monthly-recap.mjs --months=${{ inputs.months || '3' }} ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      # 新しい号が出ていたら、リンク集のリンク先を書き換えて main に push する（Vercel が公開する）
+      - name: チームみらいTIMES の最新号を確かめる
+        if: always()
+        run: node scripts/times-latest.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: 最新号が変わっていればコミットする
+        if: always() && !inputs.dry_run
+        run: |
+          if git diff --quiet -- src/lib/timesLatest.ts; then
+            echo "変更なし"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/lib/timesLatest.ts
+          git commit -m "自動更新: リンク集のチームみらいTIMES を最新号にする"
+          git pull --rebase origin main
+          git push origin HEAD:main
