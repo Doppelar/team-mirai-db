@@ -18,6 +18,7 @@ import {
 import { getYouTubeThumbnail } from '../lib/youtube'
 import { categoryLabel, categoryTagIds as toCategoryTagIds, detectCategory } from '../lib/categories'
 import type { ReportCategory } from '../lib/categories'
+import { isChimiradi } from './ChimiradiPage'
 import type { Report, Member, Agenda } from '../types/database'
 
 function stringifyError(error: unknown): string {
@@ -87,7 +88,11 @@ export default function LongVideosPage({ category = 'related' }: { category?: Re
   const relatedVideoReports = useMemo(
     () =>
       reports.filter(
-        (report) => report.youtube_url?.trim() && detectCategory(report, agenda) === category
+        (report) =>
+          report.youtube_url?.trim() &&
+          detectCategory(report, agenda) === category &&
+          // チみラジは専用のタブに出すので、関連動画には載せない
+          !(category === 'related' && isChimiradi(report))
       ),
     [reports, agenda, category]
   )
