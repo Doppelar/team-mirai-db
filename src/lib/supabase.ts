@@ -24,6 +24,26 @@ export const supabase = createClient(
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
 
+/** 動画・成果・活動・出演者のうち、一番新しい updated_at（読めない表は飛ばす）。無ければ null。 */
+export async function fetchLastUpdated(): Promise<string | null> {
+  const tables = ['reports', 'party_achievements', 'member_monthly_activities', 'members']
+  const latest = await Promise.all(
+    tables.map(async (table) => {
+      const { data, error } = await supabase
+        .from(table)
+        .select('updated_at')
+        .not('updated_at', 'is', null)
+        .order('updated_at', { ascending: false })
+        .limit(1)
+      if (error) return null
+      return (data?.[0]?.updated_at as string | undefined) ?? null
+    })
+  )
+  const times = latest.filter((t): t is string => Boolean(t))
+  if (!times.length) return null
+  return times.reduce((a, b) => (new Date(a) > new Date(b) ? a : b))
+}
+
 type ColumnMissingError = {
   code?: string
   message?: string

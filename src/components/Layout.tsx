@@ -1,5 +1,6 @@
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { appNavItems } from '../lib/navigation'
+import LastUpdated from './LastUpdated'
 
 const navItems = appNavItems.filter((item) => item.showInHeader !== false)
 
@@ -14,6 +15,7 @@ export default function Layout() {
             <Link to="/" className="text-lg sm:text-xl font-bold whitespace-nowrap">
               チームみらい活動アーカイブ
             </Link>
+            <LastUpdated />
           </div>
           <nav className="mt-3 flex gap-1 overflow-x-auto pb-1 -mx-1 px-1">
             {navItems.map(({ to, label }) => {
