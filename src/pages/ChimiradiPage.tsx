@@ -12,8 +12,9 @@ export const CHIMIRADI_SPOTIFY_SHOW_ID = '7HROweuHaX9i2DkOKbyXDs'
 const SPOTIFY_URL = `https://open.spotify.com/show/${CHIMIRADI_SPOTIFY_SHOW_ID}`
 const SPOTIFY_EMBED_URL = `https://open.spotify.com/embed/show/${CHIMIRADI_SPOTIFY_SHOW_ID}`
 
-/** 題名に「チみラジ」が入っている動画（YouTube 版）。 */
-export const isChimiradi = (report: Pick<Report, 'title'>) => report.title.includes('チみラジ')
+/** 題名か説明に「チみラジ」が入っている動画（YouTube 版）。初回は題名が「ポットキャスト」で、説明にだけ入っている。 */
+export const isChimiradi = (report: Pick<Report, 'title' | 'content'>) =>
+  report.title.includes('チみラジ') || (report.content ?? '').includes('チみラジ')
 
 const formatDate = (dateStr: string) =>
   new Date(dateStr).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' })
